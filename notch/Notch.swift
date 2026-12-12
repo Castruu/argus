@@ -718,23 +718,28 @@ struct NotchApp {
         }
         let app = NSApplication.shared
         app.setActivationPolicy(.accessory)
-        let screen = NSScreen.screens.first { $0.safeAreaInsets.top > 0 } ?? NSScreen.main!
-        let notch: CGSize
-        if let l = screen.auxiliaryTopLeftArea, let r = screen.auxiliaryTopRightArea {
-            notch = CGSize(width: screen.frame.width - l.width - r.width, height: screen.safeAreaInsets.top)
-        } else {
-            notch = CGSize(width: 200, height: 24) // no notch: fake one at the top center
-        }
         // --beside-notch: for running next to another notch app. boringNotch's window is 640pt wide, centered
         // and at mainMenu + 3, so sit in a small pill just right of it, one level below, and open leftwards.
         let beside = CommandLine.arguments.contains("--beside-notch")
-        let pill = beside ? CGSize(width: 56, height: notch.height) : notch
-        let trailing = beside ? screen.frame.width / 2 - 324 - pill.width : 0
-        let size = CGSize(width: screen.frame.width, height: 600) // full width; transparent areas pass clicks through
-        let panel = NSPanel(
-            contentRect: NSRect(x: screen.frame.midX - size.width / 2, y: screen.frame.maxY - size.height,
-                                width: size.width, height: size.height),
-            styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        let store = Store(), preview = SummaryPreview()
+        /// Where the panel goes and what it shows, for the displays as they are now.
+        func place() -> (frame: NSRect, view: NotchView) {
+            let screen = NSScreen.screens.first { $0.safeAreaInsets.top > 0 } ?? NSScreen.main!
+            let notch: CGSize
+            if let l = screen.auxiliaryTopLeftArea, let r = screen.auxiliaryTopRightArea {
+                notch = CGSize(width: screen.frame.width - l.width - r.width, height: screen.safeAreaInsets.top)
+            } else {
+                notch = CGSize(width: 200, height: 24) // no notch: fake one at the top center
+            }
+            let pill = beside ? CGSize(width: 56, height: notch.height) : notch
+            let trailing = beside ? screen.frame.width / 2 - 324 - pill.width : 0
+            // full width; transparent areas pass clicks through
+            return (NSRect(x: screen.frame.minX, y: screen.frame.maxY - 600, width: screen.frame.width, height: 600),
+                    NotchView(store: store, notch: pill, beside: beside, trailing: trailing,
+                              room: screen.frame.width - trailing - 16, summaryPreview: preview))
+        }
+        let placed = place()
+        let panel = NSPanel(contentRect: placed.frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         panel.level = NSWindow.Level(rawValue: NSWindow.Level.mainMenu.rawValue + (beside ? 2 : 3))
         panel.collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary]
         panel.isOpaque = false
@@ -742,11 +747,18 @@ struct NotchApp {
         panel.hasShadow = false
         // The overlay stays inactive while the user works in another app.
         panel.allowsToolTipsWhenApplicationIsInactive = true
-        let preview = SummaryPreview()
-        let host = ClickThroughHost(rootView: NotchView(store: Store(), notch: pill, beside: beside, trailing: trailing,
-                                                       room: screen.frame.width - trailing - 16, summaryPreview: preview))
+        let host = ClickThroughHost(rootView: placed.view)
         preview.host = host
         panel.contentView = host
+        // A display plugged in, unplugged or rearranged moves the notch screen: the launch frame would
+        // leave the panel floating wherever those coordinates now are.
+        NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated {
+                let placed = place()
+                panel.setFrame(placed.frame, display: true)
+                host.rootView = placed.view
+            }
+        }
         panel.orderFrontRegardless()
         app.run()
     }

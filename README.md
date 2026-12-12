@@ -114,6 +114,13 @@ swiftc -parse-as-library -D NOTCH_TESTS notch/*.swift tests/SummaryPreviewTests.
 /tmp/argus-summary-preview-tests
 ```
 
+To check the overlay returns to the top of the notch screen when displays change (opens the overlay for a second):
+
+```sh
+swiftc -parse-as-library -D NOTCH_TESTS notch/*.swift tests/DisplayChangeTests.swift -o /tmp/argus-display-change-tests
+/tmp/argus-display-change-tests
+```
+
 ## Other Claude and Codex directories
 
 Sessions started with `CLAUDE_CONFIG_DIR` keep their registry outside `~/.claude`. List those directories in `~/.config/argus/claude-dirs`, one per line (`~/` is expanded); `~/.claude` is always scanned. Do the same for `CODEX_HOME` directories in `~/.config/argus/codex-dirs`; `~/.codex` is always scanned. Restart the notch after editing the list. Hooks go in each directory's own `settings.json` (Claude) or `hooks.json` (Codex).
