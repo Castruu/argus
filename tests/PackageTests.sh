@@ -13,7 +13,7 @@ ditto "$mount/Argus.app" "$app"
 codesign --verify --deep --strict "$app"
 resources="$app/Contents/Resources"
 test -s "$resources/AppIcon.icns"
-for script in focus focus-terminal; do test -s "$resources/$script.applescript"; done
+test -s "$resources/focus-terminal.applescript"
 for hook in summarize statusline; do test -x "$resources/hooks/$hook.sh"; done
 test "$(env HOME="$work/user" CODEX_HOME="$work/user/.codex" "$app/Contents/MacOS/argus" --limits --json)" = '[]'
 "$app/Contents/MacOS/notch" --snapshot "$work/snapshots"

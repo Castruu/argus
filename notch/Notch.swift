@@ -1,5 +1,6 @@
 // Notch overlay: hover the notch to see active Claude Code / Codex sessions (data from `argus --json`).
 import AppKit
+import ScriptingBridge
 import ServiceManagement
 import SwiftUI
 
@@ -121,25 +122,41 @@ func editorWindow(support: String, containing cwd: String) -> String? {
     return editorWindow(state: state, containing: cwd)
 }
 
+/// Focuses the Ghostty terminal running a session: by tty (Claude) or working directory (Codex).
+/// Each running Ghostty is asked by pid: `tell application "Ghostty"` reaches only one of several
+/// instances, and then brings that one forward even when the session is in another.
+func focusGhostty(tty: String?, cwd: String) {
+    DispatchQueue.global().async { // Apple events wait for Ghostty's answer
+        let running = NSRunningApplication.runningApplications(withBundleIdentifier: "com.mitchellh.ghostty")
+        let wanted = tty.map { NSPredicate(format: "tty == %@", $0) } ?? NSPredicate(format: "workingDirectory == %@", cwd)
+        for ghostty in running {
+            let terminals = SBApplication(processIdentifier: ghostty.processIdentifier)?.value(forKey: "terminals") as? SBElementArray
+            guard let terminal = terminals?.filtered(using: wanted).first as? SBObject else { continue }
+            _ = terminal.perform(Selector(("focus")))
+            ghostty.activate() // Ghostty's own focus does not always bring the app forward
+            return
+        }
+        // no terminal to pick (tmux): show Ghostty as before, starting it when it is installed but not running
+        if let ghostty = running.first { ghostty.activate(); return }
+        if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.mitchellh.ghostty") {
+            NSWorkspace.shared.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration())
+        }
+    }
+}
+
 /// Brings the session forward in whatever app runs it.
 func focus(_ s: Session) {
-    func script(_ file: String) { // these find the exact tab by tty (or working directory)
-        let p = Process()
-        p.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
-        p.arguments = [scriptDir.appendingPathComponent(file).path, s.tty ?? "", s.cwd]
-        try? p.run()
-    }
     guard let app = s.app.map({ URL(fileURLWithPath: $0) }) else {
-        // no app found (tmux, Codex): Ghostty by tty or cwd, as before. Without Ghostty,
-        // `tell application "Ghostty"` would pop a "Where is Ghostty?" picker, so do nothing.
-        if NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.mitchellh.ghostty") != nil { script("focus.applescript") }
-        return
+        return focusGhostty(tty: s.tty, cwd: s.cwd) // no app found (tmux, Codex): Ghostty by tty or cwd
     }
     let name = app.deletingPathExtension().lastPathComponent
     if name == "Ghostty" {
-        script("focus.applescript")
+        focusGhostty(tty: s.tty, cwd: s.cwd)
     } else if name == "Terminal" {
-        script("focus-terminal.applescript")
+        let p = Process() // finds the exact tab by tty
+        p.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
+        p.arguments = [scriptDir.appendingPathComponent("focus-terminal.applescript").path, s.tty ?? ""]
+        try? p.run()
     } else if let support = editors[name], let target = editorWindow(support: support, containing: s.cwd) {
         // Opening an already-open folder or workspace file brings its window forward.
         NSWorkspace.shared.open([URL(fileURLWithPath: target)], withApplicationAt: app, configuration: NSWorkspace.OpenConfiguration())
