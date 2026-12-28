@@ -723,8 +723,9 @@ struct NotchApp {
         let beside = CommandLine.arguments.contains("--beside-notch")
         let store = Store(), preview = SummaryPreview()
         /// Where the panel goes and what it shows, for the displays as they are now.
-        func place() -> (frame: NSRect, view: NotchView) {
-            let screen = NSScreen.screens.first { $0.safeAreaInsets.top > 0 } ?? NSScreen.main!
+        func place() -> (frame: NSRect, view: NotchView)? {
+            // No screen at all, e.g. undocked with the lid closed: keep the panel until one is back.
+            guard let screen = NSScreen.screens.first(where: { $0.safeAreaInsets.top > 0 }) ?? NSScreen.main else { return nil }
             let notch: CGSize
             if let l = screen.auxiliaryTopLeftArea, let r = screen.auxiliaryTopRightArea {
                 notch = CGSize(width: screen.frame.width - l.width - r.width, height: screen.safeAreaInsets.top)
@@ -738,7 +739,7 @@ struct NotchApp {
                     NotchView(store: store, notch: pill, beside: beside, trailing: trailing,
                               room: screen.frame.width - trailing - 16, summaryPreview: preview))
         }
-        let placed = place()
+        let placed = place()! // launching needs a screen, as before
         let panel = NSPanel(contentRect: placed.frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         panel.level = NSWindow.Level(rawValue: NSWindow.Level.mainMenu.rawValue + (beside ? 2 : 3))
         panel.collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary]
@@ -754,7 +755,7 @@ struct NotchApp {
         // leave the panel floating wherever those coordinates now are.
         NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { _ in
             MainActor.assumeIsolated {
-                let placed = place()
+                guard let placed = place() else { return }
                 panel.setFrame(placed.frame, display: true)
                 host.rootView = placed.view
             }
